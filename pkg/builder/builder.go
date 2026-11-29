@@ -59,16 +59,22 @@ func (s *Builder) Init(ctx context.Context, req *builderv1.InitRequest) (*builde
 	return s.Builder.InitResponse()
 }
 
+// scanPython is the locked Python scan Audit reports. It is a variable so a
+// test can answer for the scanner without uv, pip-audit or a network.
+var scanPython = audit.Python
+
 // Audit is inherited by Python specializations and fails closed when the
-// canonical scanner is unavailable.
+// canonical scanner is unavailable. Requirements the scanner was not given
+// (commit-pinned git sources, which carry no hash) are named in the status
+// message, so a clean state is never read as covering them.
 func (s *Builder) Audit(ctx context.Context, req *builderv1.AuditRequest) (*builderv1.AuditResponse, error) {
 	defer s.Wool.Catch()
 	ctx = s.Wool.Inject(ctx)
-	result, err := audit.Python(ctx, s.Service.SourceLocation, req.GetIncludeOutdated())
+	result, err := scanPython(ctx, s.Service.SourceLocation, req.GetIncludeOutdated())
 	if err != nil {
 		return s.Builder.AuditError(err)
 	}
-	return s.Builder.AuditResponse(req, result.Findings, result.Outdated, result.Tool, result.Language)
+	return s.Builder.AuditResult(req, result)
 }
 
 // SBOM delegates frozen Python lock interpretation to uv's CycloneDX 1.5
