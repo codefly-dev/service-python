@@ -2,6 +2,7 @@ package builder
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	builderv1 "github.com/codefly-dev/core/generated/go/codefly/services/builder/v1"
+	"github.com/codefly-dev/core/languages/pythondeps"
 	"github.com/codefly-dev/core/resources"
 
 	pythonservice "github.com/codefly-dev/service-python/pkg/service"
@@ -121,12 +123,6 @@ func TestApplyConfigChangeRejectsUnknownOperation(t *testing.T) {
 
 func TestApplyConfigChangeEnforcesAdvertisedProvisioningSemantics(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "requirements"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "requirements", "test.txt"), []byte("pytest\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 
 	valid := []struct {
 		path  string
@@ -134,7 +130,7 @@ func TestApplyConfigChangeEnforcesAdvertisedProvisioningSemantics(t *testing.T) 
 		op    builderv1.ConfigChange_Op
 	}{
 		{path: "test.provisioning.with", value: "pyerfa>=2.0.1.1", op: builderv1.ConfigChange_APPEND},
-		{path: "test.provisioning.requirements", value: "requirements/test.txt", op: builderv1.ConfigChange_APPEND},
+		{path: "test.provisioning.requirements", op: builderv1.ConfigChange_UNSET},
 		{path: "test.provisioning.no_build_isolation", value: "true", op: builderv1.ConfigChange_SET},
 		{path: "test.provisioning.exclude_newer", value: "2025-01-01T00:00:00Z", op: builderv1.ConfigChange_SET},
 	}
@@ -154,8 +150,8 @@ func TestApplyConfigChangeEnforcesAdvertisedProvisioningSemantics(t *testing.T) 
 		op    builderv1.ConfigChange_Op
 	}{
 		{name: "unknown key", path: "test.provisioning.typo", value: "true", op: builderv1.ConfigChange_SET},
-		{name: "package in requirement files", path: "test.provisioning.requirements", value: "pyerfa>=2.0.1.1", op: builderv1.ConfigChange_APPEND},
-		{name: "empty requirement file list", path: "test.provisioning.requirements", value: ",", op: builderv1.ConfigChange_APPEND},
+		{name: "requirement file", path: "test.provisioning.requirements", value: "requirements/test.txt", op: builderv1.ConfigChange_APPEND},
+		{name: "requirement file set", path: "test.provisioning.requirements", value: "requirements.txt", op: builderv1.ConfigChange_SET},
 		{name: "placeholder package", path: "test.provisioning.with", value: "<code-unit-root>", op: builderv1.ConfigChange_APPEND},
 		{name: "local path package", path: "test.provisioning.with", value: ".", op: builderv1.ConfigChange_APPEND},
 		{name: "invalid boolean", path: "test.provisioning.editable", value: "yes", op: builderv1.ConfigChange_SET},
@@ -200,7 +196,7 @@ func TestConfigureRejectsCrossTypedValueBeforePersistence(t *testing.T) {
 	svc.Base.Service = configured
 	svc.SourceLocation = root
 	response, err := New(svc).Configure(ctx, &builderv1.ConfigureRequest{Changes: []*builderv1.ConfigChange{{
-		Path: "test.provisioning.requirements", Value: "pyerfa>=2.0.1.1", Op: builderv1.ConfigChange_APPEND,
+		Path: "test.provisioning.with", Value: "<code-unit-root>", Op: builderv1.ConfigChange_APPEND,
 	}}})
 	if err != nil {
 		t.Fatal(err)
@@ -208,7 +204,7 @@ func TestConfigureRejectsCrossTypedValueBeforePersistence(t *testing.T) {
 	if response.GetState().GetState() != builderv1.ConfigureStatus_ERROR {
 		t.Fatalf("cross-typed value was accepted: %+v", response)
 	}
-	if message := response.GetState().GetMessage(); !strings.Contains(message, "requirement files") || !strings.Contains(message, "pyerfa>=2.0.1.1") {
+	if message := response.GetState().GetMessage(); !strings.Contains(message, "test.provisioning.with") || !strings.Contains(message, "<code-unit-root>") {
 		t.Fatalf("rejection is not actionable: %q", message)
 	}
 	if configured.Test != nil {
@@ -280,5 +276,14 @@ func TestConfigureSerializesConcurrentAdditiveRepairs(t *testing.T) {
 	sort.Strings(persisted)
 	if got := strings.Join(persisted, ","); got != "hypothesis,pytest" {
 		t.Fatalf("persisted concurrent repairs = %q, want both values", got)
+	}
+}
+
+func TestConfigureRefusesRequirementFilesWithTheUvRemedy(t *testing.T) {
+	err := applyConfigChange(t.TempDir(), &resources.TestFormula{}, &builderv1.ConfigChange{
+		Path: "test.provisioning.requirements", Value: "requirements.txt", Op: builderv1.ConfigChange_APPEND,
+	})
+	if !errors.Is(err, pythondeps.ErrRequirementFiles) || !strings.Contains(err.Error(), "uv add -r") {
+		t.Fatalf("requirements change = %v, want the uv-only refusal", err)
 	}
 }

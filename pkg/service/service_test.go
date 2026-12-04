@@ -106,10 +106,13 @@ func TestGetAgentInformationGeneric(t *testing.T) {
 			t.Errorf("test.provisioning does not advertise supported field %q", required)
 		}
 	}
+	if fields["requirements"] {
+		t.Error("test.provisioning must not advertise requirement files: Python dependencies are uv only")
+	}
 	if len(info.Techniques) == 0 {
 		t.Fatal("environment-healing technique is missing")
 	}
-	for _, required := range []string{"no_build_isolation=true", "preserve the editable source install", "requirement FILE paths only", "Never put paths or placeholders in `with`", "UNSET"} {
+	for _, required := range []string{"no_build_isolation=true", "preserve the editable source install", "pip requirements files (they are refused", "Never put paths or placeholders in `with`", "UNSET"} {
 		if !strings.Contains(info.Techniques[0].GetPrompt(), required) {
 			t.Errorf("environment-healing technique missing %q: %s", required, info.Techniques[0].GetPrompt())
 		}

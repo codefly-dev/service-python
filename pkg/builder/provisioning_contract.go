@@ -2,6 +2,7 @@ package builder
 
 import (
 	"fmt"
+	"github.com/codefly-dev/core/languages/pythondeps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -55,18 +56,9 @@ func validateProvisioningChange(sourceRoot, key string, change *builderv1.Config
 			return fmt.Errorf("%q must be \"true\" or \"false\", got %q", path, value)
 		}
 	case "requirements":
-		if op != builderv1.ConfigChange_SET && op != builderv1.ConfigChange_APPEND {
-			return unsupportedConfigOp(change, path, "SET, APPEND, or UNSET")
-		}
-		values := splitConfigList(value)
-		if len(values) == 0 {
-			return fmt.Errorf("%q requires at least one requirement file path", path)
-		}
-		for _, relative := range values {
-			if err := validateCodeUnitPath(sourceRoot, relative, false); err != nil {
-				return fmt.Errorf("%q accepts code-unit-relative requirement files; %q is invalid: %w", path, relative, err)
-			}
-		}
+		// Python dependencies are uv only. UNSET (handled above) still clears a
+		// value persisted before requirements files were refused.
+		return fmt.Errorf("%q is not supported: %w. %s", path, pythondeps.ErrRequirementFiles, pythondeps.Remedy)
 	case "with":
 		if op != builderv1.ConfigChange_SET && op != builderv1.ConfigChange_APPEND {
 			return unsupportedConfigOp(change, path, "SET, APPEND, or UNSET")

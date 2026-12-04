@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/codefly-dev/core/languages/pythondeps"
 	"maps"
 	"sort"
 	"strings"
@@ -537,10 +538,16 @@ func (s *Runtime) Lint(ctx context.Context, req *runtimev1.LintRequest) (*runtim
 
 	output, err := pythonhelpers.RunPythonLint(ctx, s.Service.SourceLocation, req.GetTarget())
 	compressed := llmout.Compress("ruff", []string{"check"}, output)
+	// The uv-only rule covers the whole service whatever the target: a
+	// requirements file anywhere is a dependency source codefly refuses.
+	uvOnly, uvOnlyErr := uvOnlyLintFindings(s.Service.SourceLocation)
+	if uvOnly != "" {
+		compressed = uvOnly + "\n" + compressed
+	}
 
 	return &runtimev1.LintResponse{
 		Status: &runtimev1.LintStatus{
-			State:   boolToLintState(err == nil),
+			State:   boolToLintState(err == nil && uvOnlyErr == nil),
 			Message: compressed,
 		},
 		Output: compressed,
@@ -787,6 +794,29 @@ func appendTestResponseErrorEvidence(resp *runtimev1.TestResponse, evidence stri
 			Message: pythonhelpers.AppendRuntimeEvidence("", evidence),
 		}
 	}
+}
+
+// UvOnlyLintRule names the lint rule that refuses pip requirements files:
+// Python dependencies are declared in pyproject.toml and locked by uv.
+const UvOnlyLintRule = "codefly-uv-only"
+
+// uvOnlyLintFindings reports one finding per requirements file under the
+// service, in ruff's `path: RULE message` shape, and an error when there is
+// any (or when the tree cannot be read).
+func uvOnlyLintFindings(sourceDir string) (string, error) {
+	files, err := pythondeps.RequirementFiles(sourceDir)
+	if err != nil {
+		return fmt.Sprintf("%s: %v", UvOnlyLintRule, err), err
+	}
+	if len(files) == 0 {
+		return "", nil
+	}
+	var b strings.Builder
+	for _, file := range files {
+		fmt.Fprintf(&b, "%s: %s pip requirements file; Python dependencies are uv only\n", file, UvOnlyLintRule)
+	}
+	b.WriteString(pythondeps.Remedy)
+	return b.String(), fmt.Errorf("%w: %s", pythondeps.ErrRequirementFiles, strings.Join(files, ", "))
 }
 
 func boolToLintState(ok bool) runtimev1.LintStatus_Status {
