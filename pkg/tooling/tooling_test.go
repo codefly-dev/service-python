@@ -36,9 +36,10 @@ func TestToolingWiring(t *testing.T) {
 	}
 }
 
-func TestProjectInfoCarriesRequirementsAndImportsAcrossCodeAndTooling(t *testing.T) {
+func TestProjectInfoCarriesDependenciesAndImportsAcrossCodeAndTooling(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "requirements.in"), []byte("flask==3.1.2\n"), 0o644); err != nil {
+	pyproject := "[project]\nname = \"app\"\nversion = \"0.1.0\"\nrequires-python = \">=3.12\"\ndependencies = [\"flask==3.1.2\"]\n"
+	if err := os.WriteFile(filepath.Join(dir, "pyproject.toml"), []byte(pyproject), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "app.py"), []byte("import flask\n"), 0o644); err != nil {
