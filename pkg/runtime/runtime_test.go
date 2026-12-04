@@ -415,21 +415,25 @@ class SampleTests(unittest.TestCase):
 	assertRuntimeTestLeftSourceClean(t, root)
 }
 
-// TestRuntimeDefaultRunnerMaterializesDeclaredRequirements proves the remote
+// TestRuntimeDefaultRunnerMaterializesDeclaredDependencies proves the remote
 // agent surface, not only Core's helper. The imported package is available
-// exclusively through requirements.txt, so a pytest-only uv overlay must fail
-// and the project-derived provisioning contract must pass.
-func TestRuntimeDefaultRunnerMaterializesDeclaredRequirements(t *testing.T) {
+// exclusively through the project's pyproject.toml, so a pytest-only uv
+// overlay must fail and the project-derived provisioning contract must pass.
+func TestRuntimeDefaultRunnerMaterializesDeclaredDependencies(t *testing.T) {
 	if _, err := exec.LookPath("uv"); err != nil {
 		t.Fatalf("uv is required for the production Python runtime: %v", err)
 	}
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "supportdep"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	// A separate local distribution outside the checkout, referenced by URL
+	// the way a uv project declares one.
+	dependencyDir := t.TempDir()
 	write := func(path, content string) {
 		t.Helper()
-		if err := os.WriteFile(filepath.Join(root, path), []byte(content), 0o644); err != nil {
+		target := filepath.Join(root, path)
+		if rel, ok := strings.CutPrefix(path, "supportdep/"); ok {
+			target = filepath.Join(dependencyDir, rel)
+		}
+		if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -444,12 +448,23 @@ version = "0.0.1"
 [tool.setuptools]
 py-modules = ["agent_declared_probe_dependency"]
 `)
-	write("supportdep/agent_declared_probe_dependency.py", "VALUE = 'from-agent-declared-requirements'\n")
-	write("requirements.txt", "./supportdep\n")
+	write("supportdep/agent_declared_probe_dependency.py", "VALUE = 'from-agent-declared-dependencies'\n")
+	write("pyproject.toml", `[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "codefly-agent-declared-probe-project"
+version = "0.0.1"
+dependencies = ["codefly-agent-declared-probe-dependency @ file://`+filepath.ToSlash(dependencyDir)+`"]
+
+[tool.setuptools]
+py-modules = []
+`)
 	write("test_declared_dependency.py", `import agent_declared_probe_dependency
 
 def test_dependency_was_materialized_from_project_declaration():
-    assert agent_declared_probe_dependency.VALUE == "from-agent-declared-requirements"
+    assert agent_declared_probe_dependency.VALUE == "from-agent-declared-dependencies"
 `)
 
 	svc := pythonservice.New(&resources.Agent{Kind: "codefly:service", Name: "python"})
