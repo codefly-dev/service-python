@@ -2,6 +2,8 @@ package launch
 
 import (
 	"fmt"
+	"net"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -91,7 +93,8 @@ func rendered(envs []*resources.EnvironmentVariable) []string {
 }
 
 func TestHTTPTargetIsTheRootURL(t *testing.T) {
-	require.Equal(t, "http://localhost:9000/", HTTPTarget("localhost:9000"))
+	address := net.JoinHostPort("service.invalid", strconv.Itoa(int(standards.Port(standards.HTTP))))
+	require.Equal(t, "http://"+address+"/", HTTPTarget(address))
 	require.Equal(t, "https://h.invalid/", HTTPTarget("https://h.invalid/"))
 	require.True(t, strings.HasSuffix(HTTPTarget("http://h.invalid"), "/"))
 }
@@ -101,9 +104,9 @@ func dependencyMapping() *basev1.NetworkMapping {
 		Endpoint: &basev1.Endpoint{Module: "mod", Service: "store", Name: "rest", Api: standards.REST},
 		Instances: []*basev1.NetworkInstance{{
 			Access:   resources.NewNativeNetworkAccess(),
-			Hostname: "localhost",
-			Port:     9876,
-			Address:  "http://localhost:9876",
+			Hostname: "store.invalid",
+			Port:     uint32(standards.Port(standards.REST)),
+			Address:  "http://" + net.JoinHostPort("store.invalid", strconv.Itoa(int(standards.Port(standards.REST)))),
 		}},
 	}
 }

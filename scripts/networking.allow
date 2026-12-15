@@ -1,2 +1,5 @@
 # Reviewed networking exceptions (codefly-dev/sdk-go cmd/netguard): class	path	literal	reason.
 transport	pkg/probes/probe.py	socket.create_connection	The container-local exec probe dials its own pod listener on the port the rendered probe names, to check the endpoint's declared health.
+transport	pkg/launch/launch.go	net/http.NewRequestWithContext	Start waits for the workload it launched to answer on its own listener before reporting STARTED: one bounded GET per attempt.
+transport	pkg/launch/launch.go	net/http.Client.Do	Start waits for the workload it launched to answer on its own listener before reporting STARTED: one bounded GET per attempt.
+transport	pkg/launch/launch.go	google.golang.org/grpc.NewClient	Start waits for the workload it launched to complete the HTTP/2 handshake on its own gRPC listener before reporting STARTED.
