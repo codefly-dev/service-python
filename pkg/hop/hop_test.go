@@ -51,16 +51,59 @@ func TestTheEntryIsRewrittenWhole(t *testing.T) {
 	require.Equal(t, entry.Source(), string(written))
 }
 
-// CPython resolves a package before a same-named module within one sys.path
-// entry, so a codefly_hop_entry/ package would be served instead of the entry.
-func TestAPackageCannotShadowTheEntry(t *testing.T) {
+// CPython resolves a regular package before a same-named module within one
+// sys.path entry, so a codefly_hop_entry/ package would be served instead of
+// the entry. It is the author's directory: refused with what to do, and left
+// exactly as it was.
+func TestAPackageShadowingTheEntryIsRefusedNotRemoved(t *testing.T) {
 	dir := t.TempDir()
 	shadow := filepath.Join(dir, entryPackage)
 	writeFile(t, filepath.Join(shadow, "__init__.py"), "from src.main import app\n")
+	writeFile(t, filepath.Join(shadow, "notes.md"), "work in progress\n")
 
-	require.NoError(t, Entry{Agent: "python-fastapi", Server: "uvicorn"}.Write(dir))
-	_, err := os.Stat(shadow)
-	require.True(t, os.IsNotExist(err), "the shadowing package survived the entry being written")
+	err := Entry{Agent: "python-fastapi", Server: "uvicorn"}.Write(dir)
+	require.ErrorContains(t, err, "rename or move that directory")
+	require.FileExists(t, filepath.Join(shadow, "notes.md"), "the author's directory was removed")
+	require.NoFileExists(t, filepath.Join(dir, EntryModule), "the entry was installed behind a package that shadows it")
+}
+
+// A directory with no __init__.py is a namespace package, which loses to the
+// module: it shadows nothing, so it stays and the entry is installed.
+func TestANamespaceDirectoryOfTheEntrysNameIsLeftAlone(t *testing.T) {
+	dir := t.TempDir()
+	sentinel := filepath.Join(dir, entryPackage, "data.json")
+	writeFile(t, sentinel, "{}\n")
+
+	entry := Entry{Agent: "python-connect", Server: "hypercorn"}
+	require.NoError(t, entry.Write(dir))
+	require.FileExists(t, sentinel)
+	written, err := os.ReadFile(filepath.Join(dir, EntryModule))
+	require.NoError(t, err)
+	require.Equal(t, entry.Source(), string(written))
+}
+
+// An entry that is a symlink is replaced, never written through: writing
+// through it would truncate its target, which may be outside the project.
+func TestASymlinkedEntryIsReplacedNotFollowed(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(t.TempDir(), "elsewhere.py")
+	writeFile(t, target, "precious = True\n")
+	require.NoError(t, os.Symlink(target, filepath.Join(dir, EntryModule)))
+
+	entry := Entry{Agent: "python-connect", Server: "hypercorn"}
+	require.NoError(t, entry.Write(dir))
+	kept, err := os.ReadFile(target)
+	require.NoError(t, err)
+	require.Equal(t, "precious = True\n", string(kept), "the symlink's target was overwritten")
+	info, err := os.Lstat(filepath.Join(dir, EntryModule))
+	require.NoError(t, err)
+	require.True(t, info.Mode().IsRegular(), "the entry is still a symlink")
+	written, err := os.ReadFile(filepath.Join(dir, EntryModule))
+	require.NoError(t, err)
+	require.Equal(t, entry.Source(), string(written))
+	leftovers, err := filepath.Glob(filepath.Join(dir, ".codefly_hop_entry-*"))
+	require.NoError(t, err)
+	require.Empty(t, leftovers, "the staged file was left behind")
 }
 
 func TestAnEntryWithoutAnAgentIsRefused(t *testing.T) {

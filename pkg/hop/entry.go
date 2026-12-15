@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // A module author must not be able to build a listener that admits traffic the
@@ -132,31 +133,68 @@ async def app(scope, receive, send):
     await _ADMIT(_WRAP, scope, receive, send)
 `
 
-// Write writes the entry into dir, the project directory the server runs
-// from. It is rewritten whole on every call: the file is the agent's, and a
-// hand edit is drift the next write removes.
+// Write installs the entry in dir, the project directory the server runs
+// from. It is replaced whole on every call: the file is the agent's, and a hand
+// edit is drift the next write removes.
 //
-// It also removes a directory of the entry's name first. CPython resolves a
-// package before a same-named module within one sys.path entry, and the server
-// puts the working directory at sys.path[0] — so `code/codefly_hop_entry/` with
-// an __init__.py of its own wins over this file, and the agent would go on
-// rewriting a module nothing imports while the unwrapped application is served.
+// It is installed by writing a temporary file beside it and renaming it into
+// place, so the replacement is atomic and an existing codefly_hop_entry.py that
+// is a symlink is replaced rather than followed: writing through it would
+// truncate whatever it points at, possibly outside the project.
+//
+// A package of the entry's name is refused, never removed. CPython resolves a
+// regular package (a directory holding __init__.py) before a same-named module
+// within one sys.path entry, and the server puts the working directory first —
+// so `code/codefly_hop_entry/__init__.py` would be imported instead of this
+// file and the unwrapped application served. That directory is the author's,
+// and may hold anything, so the author is told to move it. A directory without
+// __init__.py is a namespace package, which loses to the module, and is left
+// alone.
 func (e Entry) Write(dir string) error {
 	if e.Agent == "" || e.Server == "" {
 		return errors.New("the hop entry names the agent that writes it and the server that serves it")
 	}
-	shadow := filepath.Join(dir, entryPackage)
-	info, err := os.Stat(shadow)
-	switch {
-	case err == nil && info.IsDir():
-		if err := os.RemoveAll(shadow); err != nil {
-			return fmt.Errorf("remove the package shadowing %s: %w", EntryModule, err)
-		}
-	case err != nil && !errors.Is(err, os.ErrNotExist):
-		return fmt.Errorf("cannot read %s: %w", shadow, err)
+	if err := refuseShadowingPackage(dir); err != nil {
+		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, EntryModule), []byte(e.Source()), 0o644); err != nil {
-		return fmt.Errorf("write %s: %w", EntryModule, err)
+	staged, err := os.CreateTemp(dir, ".codefly_hop_entry-*.tmp")
+	if err != nil {
+		return fmt.Errorf("stage %s: %w", EntryModule, err)
+	}
+	defer func() { _ = os.Remove(staged.Name()) }()
+	if _, err := staged.WriteString(e.Source()); err != nil {
+		_ = staged.Close()
+		return fmt.Errorf("stage %s: %w", EntryModule, err)
+	}
+	if err := staged.Chmod(0o644); err != nil {
+		_ = staged.Close()
+		return fmt.Errorf("stage %s: %w", EntryModule, err)
+	}
+	if err := staged.Close(); err != nil {
+		return fmt.Errorf("stage %s: %w", EntryModule, err)
+	}
+	if err := os.Rename(staged.Name(), filepath.Join(dir, EntryModule)); err != nil {
+		return fmt.Errorf("install %s: %w", EntryModule, err)
 	}
 	return nil
+}
+
+// refuseShadowingPackage refuses a regular package of the entry's name in dir.
+func refuseShadowingPackage(dir string) error {
+	shadow := filepath.Join(dir, entryPackage)
+	_, err := os.Stat(filepath.Join(shadow, "__init__.py"))
+	switch {
+	case err == nil:
+		return fmt.Errorf("%s is a Python package, which is imported instead of the agent's %s, so the application would be served without the hop's admission: rename or move that directory (it is yours, so the agent does not remove it)",
+			shadow, EntryModule)
+	case errors.Is(err, os.ErrNotExist):
+		return nil
+	default:
+		var notDir *os.PathError
+		if errors.As(err, &notDir) && errors.Is(notDir.Err, syscall.ENOTDIR) {
+			// codefly_hop_entry is a file, not a package: nothing shadows.
+			return nil
+		}
+		return fmt.Errorf("cannot read %s: %w", shadow, err)
+	}
 }
