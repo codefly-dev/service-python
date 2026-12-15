@@ -239,3 +239,13 @@ func TestTheInterpreterIsReadOutOfUVsOwnOutput(t *testing.T) {
 	_, err = InterpreterFrom(interpreterMarker + "\n")
 	require.ErrorContains(t, err, "named no interpreter")
 }
+
+// The probe names the uv.lock it is about to report as part of the build, so it
+// must neither sync the environment nor re-lock. The behaviour against a dirty
+// project is asserted by the agents that launch it; this pins the flags that
+// state it.
+func TestTheInterpreterProbeNeitherSyncsNorLocks(t *testing.T) {
+	require.Equal(t, "run", interpreterProbe[0])
+	require.Contains(t, interpreterProbe, "--no-sync")
+	require.Contains(t, interpreterProbe, "--frozen")
+}

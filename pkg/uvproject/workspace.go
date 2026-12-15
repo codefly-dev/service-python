@@ -116,7 +116,7 @@ func WorkspaceRoot(serviceDir, sourceDir string) (string, error) {
 	}
 	// A project outside any repository has no workspace to discover; its own
 	// directory is the only candidate, and it has no lock.
-	boundary, err := repositoryRoot(service)
+	boundary, err := RepositoryRoot(service)
 	if err != nil {
 		boundary = service
 	}

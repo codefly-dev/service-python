@@ -140,7 +140,7 @@ func AssembleContext(serviceDir, sourceDir, outputDir string) (*AssembledContext
 	if err != nil {
 		return nil, err
 	}
-	repository, err := repositoryRoot(serviceRoot)
+	repository, err := RepositoryRoot(serviceRoot)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s", err, escaping[0].declaration())
 	}
@@ -288,10 +288,10 @@ func sourceEntries(declared any) []map[string]any {
 	}
 }
 
-// repositoryRoot walks up from a service's directory to the repository that
+// RepositoryRoot walks up from a service's directory to the repository that
 // owns it. The walk stops at the first marker rather than the outermost one, so
 // a module nested in a workspace of checkouts is bounded by its own checkout.
-func repositoryRoot(serviceRoot string) (string, error) {
+func RepositoryRoot(serviceRoot string) (string, error) {
 	for directory := serviceRoot; ; {
 		for _, marker := range repositoryMarkers {
 			if _, err := os.Lstat(filepath.Join(directory, marker)); err == nil {
