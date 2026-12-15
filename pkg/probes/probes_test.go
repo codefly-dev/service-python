@@ -173,9 +173,9 @@ func TestRestrictedRenderProbesNativelyAndRefusesWhatItCannotExpress(t *testing.
 		Liveness:  &resources.Probe{Kind: "transport", Period: "10s", Timeout: "3s", FailureThreshold: 3},
 	})
 	for intent, want := range map[string]map[string]any{
-		"startupProbe":   {"httpGet": map[string]any{"path": "/healthz", "port": 8080}},
-		"readinessProbe": {"httpGet": map[string]any{"path": "/readyz", "port": 8080}},
-		"livenessProbe":  {"tcpSocket": map[string]any{"port": 8080}},
+		"startupProbe":   {"httpGet": map[string]any{"path": "/healthz", "port": testPort}},
+		"readinessProbe": {"httpGet": map[string]any{"path": "/readyz", "port": testPort}},
+		"livenessProbe":  {"tcpSocket": map[string]any{"port": testPort}},
 	} {
 		probe := rendered[intent].(map[string]any)
 		require.NotContainsf(t, probe, "exec", "%s execs", intent)

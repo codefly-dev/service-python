@@ -1,0 +1,2 @@
+# Reviewed networking exceptions (codefly-dev/sdk-go cmd/netguard): class	path	literal	reason.
+transport	pkg/probes/probe.py	socket.create_connection	The container-local exec probe dials its own pod listener on the port the rendered probe names, to check the endpoint's declared health.
