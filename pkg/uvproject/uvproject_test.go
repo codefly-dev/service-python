@@ -272,3 +272,21 @@ func TestLockedGitSourcesKeepsALongerDeclaredSource(t *testing.T) {
 	require.Empty(t, unmirrored)
 	require.Len(t, declared, 2)
 }
+
+func TestAssembleContextExcludesPriorServiceRecipes(t *testing.T) {
+	root := t.TempDir()
+	service := filepath.Join(root, "services", "backend")
+	source := filepath.Join(service, "code")
+	output := t.TempDir()
+	writeFile(t, filepath.Join(root, "module.codefly.yaml"), "name: preview")
+	writeFile(t, filepath.Join(root, "packages", "runtime", "lib.py"), "")
+	writeFile(t, filepath.Join(source, "pyproject.toml"), "[tool.uv.sources]\nruntime = { path = '../../../packages/runtime' }\n")
+	writeFile(t, filepath.Join(service, "build-recipes", "old", "marker"), "old")
+	writeFile(t, filepath.Join(source, "build-recipes", "input"), "keep")
+	ctx, err := AssembleContext(service, source, output)
+	require.NoError(t, err)
+	require.NotNil(t, ctx)
+	staged := filepath.Join(output, ctx.ServicePrefix)
+	require.FileExists(t, filepath.Join(staged, "code", "build-recipes", "input"))
+	require.NoDirExists(t, filepath.Join(staged, "build-recipes"))
+}
