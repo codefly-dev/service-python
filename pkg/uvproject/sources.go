@@ -157,7 +157,7 @@ func AssembleContext(serviceDir, sourceDir, outputDir string) (*AssembledContext
 		return nil, err
 	}
 	serviceContext := filepath.Join(root, serviceRelative)
-	if err = copySourceTree(serviceRoot, serviceContext, outputDir); err != nil {
+	if err = copySourceTree(serviceRoot, serviceContext, outputDir, filepath.Join(serviceRoot, "build-recipes")); err != nil {
 		return nil, err
 	}
 
@@ -191,7 +191,7 @@ func AssembleContext(serviceDir, sourceDir, outputDir string) (*AssembledContext
 		// to be carried. Either way the builder stage places it explicitly,
 		// because it copies the project's manifests rather than the whole tree.
 		if !Within(serviceRoot, source.resolved) {
-			if err = copySourceTree(source.resolved, destination, outputDir); err != nil {
+			if err = copySourceTree(source.resolved, destination, outputDir, ""); err != nil {
 				return nil, fmt.Errorf("carry %s into the build context: %w", source.declaration(), err)
 			}
 		}
@@ -317,7 +317,9 @@ func RepositoryRoot(serviceRoot string) (string, error) {
 // inside the service directory in the committed layout, so the walk would
 // otherwise copy the growing recipe into itself. Directory identity, not a path
 // prefix, decides.
-func copySourceTree(src, dst, output string) error {
+// archive is the CLI's prior service output. An identically named directory
+// in application code or a carried dependency remains a valid input.
+func copySourceTree(src, dst, output, archive string) error {
 	outputInfo, err := os.Stat(output)
 	if err != nil {
 		return err
@@ -331,7 +333,7 @@ func copySourceTree(src, dst, output string) error {
 			if infoErr != nil {
 				return infoErr
 			}
-			if os.SameFile(info, outputInfo) {
+			if p == archive || os.SameFile(info, outputInfo) {
 				return filepath.SkipDir
 			}
 			if p != src && ephemeralSourceDirectories[entry.Name()] {
