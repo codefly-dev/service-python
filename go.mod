@@ -3,11 +3,11 @@ module github.com/codefly-dev/service-python
 go 1.27.5
 
 require (
-	github.com/codefly-dev/core v0.20.9
+	github.com/codefly-dev/core v0.20.10
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/scagogogo/python-requirements-parser v0.0.0-20250717025652-6ca77234c827
 	github.com/stretchr/testify v1.12.1
-	google.golang.org/grpc v1.85.0
+	google.golang.org/grpc v1.86.0
 	gopkg.in/yaml.v3 v3.0.1
 )
 
